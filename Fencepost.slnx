@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Fencepost.Contracts/Fencepost.Contracts.csproj" />
+    <Project Path="src/Fencepost.Core/Fencepost.Core.csproj" />
+    <Project Path="src/Fencepost.Client/Fencepost.Client.csproj" />
+    <Project Path="src/Fencepost.Server/Fencepost.Server.csproj" />
+    <Project Path="src/Fencepost.Cli/Fencepost.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fencepost.Tests/Fencepost.Tests.csproj" />
+  </Folder>
+</Solution>
