@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Fencepost.Core/Fencepost.Core.csproj" />
+    <EmbeddedResource Include="Dashboard/index.html" LogicalName="dashboard.html" />
+  </ItemGroup>
+</Project>

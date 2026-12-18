@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fencepost</title>
+<style>
+  :root { --bg:#f5f3ee; --panel:#fffdf8; --ink:#25231f; --soft:#6d685e; --line:#dcd6c8; --post:#7a5230; --ok:#2f6b4f; --warn:#b4541a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1916; --panel:#24211d; --ink:#ece6da; --soft:#a39b8b; --line:#3b372f; --post:#c9955f; --ok:#79bd9a; --warn:#eb945b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  main { max-width:1080px; margin:0 auto; padding:24px 16px 64px; }
+  header { display:flex; flex-wrap:wrap; gap:8px 24px; align-items:baseline; padding-bottom:16px; border-bottom:2px solid var(--post); }
+  h1 { font-size:22px; margin:0; } h2 { font-size:16px; margin:32px 0 8px; }
+  h3 { font-size:15px; margin:0 0 4px; } p { margin:0; color:var(--soft); }
+  #status { margin-left:auto; } .bad { color:var(--warn); }
+  article { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:14px 16px; margin-bottom:12px; }
+  .rail { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:10px; }
+  button { font:inherit; color:inherit; text-align:left; background:none; border:1px solid var(--line); border-left:4px solid var(--post); border-radius:4px; padding:6px 10px; cursor:pointer; }
+  button:hover, button[aria-pressed=true] { background:var(--bg); border-color:var(--post); }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--post); outline-offset:2px; }
+  button small { display:block; color:var(--soft); }
+  .scroll { overflow-x:auto; } table { width:100%; border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:4px 12px 4px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--soft); font-weight:500; } .n { text-align:right; }
+  td.value { max-width:420px; overflow:hidden; text-overflow:ellipsis; } code, .value { font-family:ui-monospace, monospace; font-size:13px; }
+  input { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:4px; background:var(--panel); color:inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Fencepost</h1><p id="summary"></p><p id="status" role="status">Connecting</p></header>
+  <form id="auth" hidden><h2><label for="key">API key</label></h2><input id="key" type="password" autocomplete="off"> <button>Connect</button></form>
+  <section aria-labelledby="t"><h2 id="t">Topics</h2><div id="topics"></div></section>
+  <section id="tail" hidden aria-labelledby="l"><h2 id="l"></h2><article class="scroll"><table><thead><tr><th class="n">Offset</th><th>Time</th><th>Key</th><th>Value</th></tr></thead><tbody id="records"></tbody></table></article></section>
+  <section aria-labelledby="g"><h2 id="g">Consumer groups</h2><div id="groups"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const num = n => n.toLocaleString();
+const size = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+let key = '';
+try { key = sessionStorage.getItem('fencepost-key') || ''; } catch {}
+let selected = null, last = null;
+
+// Everything from the broker goes through textContent: record data is untrusted.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+async function get(path) {
+  const r = await fetch(path, { headers: key ? { 'X-Api-Key': key } : {} });
+  if (r.status === 401) { $('auth').hidden = false; throw new Error('API key required'); }
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+$('auth').onsubmit = e => {
+  e.preventDefault();
+  key = $('key').value;
+  try { sessionStorage.setItem('fencepost-key', key); } catch {}
+  $('auth').hidden = true;
+  refresh();
+};
+
+function renderTopics(topics) {
+  const focus = document.activeElement?.dataset?.id;
+  $('topics').replaceChildren(...(topics.length ? topics.map(t => {
+    const rail = el('div', { className: 'rail' }, ...t.partitions.map(p => {
+      const id = t.name + '/' + p.partition;
+      const b = el('button', { type: 'button', onclick: () => { selected = { topic: t.name, partition: p.partition }; refresh(); } },
+        'Partition ' + p.partition, el('small', {}, `${num(p.logStartOffset)} to ${num(p.highWatermark)}, ${size(p.sizeBytes)}`));
+      if (p.faulted) b.append(el('small', { className: 'bad' }, 'Read-only after an I/O error'));
+      b.dataset.id = id;
+      b.setAttribute('aria-pressed', selected && selected.topic + '/' + selected.partition === id);
+      return b;
+    }));
+    const cleanup = t.compact ? 'compacted by key' : t.retentionMs || t.retentionBytes ? 'deleted by retention' : 'kept forever';
+    return el('article', {}, el('h3', {}, t.name), el('p', {}, `${t.partitionCount} partitions, ${cleanup}`), rail);
+  }) : [el('article', {}, el('p', {}, 'No topics yet. Create one with: fencepost create orders --partitions 3'))]));
+  if (focus) [...document.querySelectorAll('[data-id]')].find(n => n.dataset.id === focus)?.focus();
+}
+function renderGroups(groups) {
+  $('groups').replaceChildren(...(groups.length ? groups.map(g => {
+    const names = new Map(g.members.map((m, i) => [m.memberId, 'member ' + (i + 1)]));
+    return el('article', { className: 'scroll' }, el('h3', {}, g.name),
+      el('p', {}, `${g.members.length} members, epoch ${g.epoch}, total lag ${num(g.totalLag)}`),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Partition'), el('th', { className: 'n' }, 'Committed'),
+        el('th', { className: 'n' }, 'End'), el('th', { className: 'n' }, 'Lag'), el('th', {}, 'Owner'))),
+        el('tbody', {}, ...g.partitions.map(p => el('tr', {}, el('td', {}, p.topic + '/' + p.partition),
+          el('td', { className: 'n' }, p.committedOffset == null ? 'none' : num(p.committedOffset)),
+          el('td', { className: 'n' }, num(p.highWatermark)), el('td', { className: 'n' }, num(p.lag)),
+          el('td', {}, names.get(p.owner) || 'unassigned'))))));
+  }) : [el('article', {}, el('p', {}, 'No consumer groups yet. Start one with: fencepost consume orders --group billing'))]));
+}
+async function renderTail(topics) {
+  const info = selected && topics.find(t => t.name === selected.topic)?.partitions[selected.partition];
+  $('tail').hidden = !info;
+  if (!info) return;
+  const from = Math.max(info.logStartOffset, info.highWatermark - 15);
+  const r = await get(`/v1/topics/${encodeURIComponent(selected.topic)}/partitions/${selected.partition}/records?offset=${from}`);
+  $('l').textContent = `Latest records in ${selected.topic}/${selected.partition}`;
+  $('records').replaceChildren(...r.records.slice(-15).reverse().map(x => el('tr', {}, el('td', { className: 'n' }, num(x.offset)),
+    el('td', {}, new Date(x.timestampMs).toLocaleTimeString()), el('td', {}, x.key ?? 'none'),
+    el('td', { className: 'value' }, x.value ?? 'deleted (tombstone)'))));
+}
+async function refresh() {
+  try {
+    const [topics, groups] = await Promise.all([get('/v1/topics'), get('/v1/groups')]);
+    const total = topics.flatMap(t => t.partitions).reduce((n, p) => n + p.highWatermark, 0);
+    const now = performance.now();
+    const rate = last ? Math.max(0, (total - last.total) / (now - last.now) * 1000) : 0;
+    last = { total, now };
+    $('summary').textContent = `${num(total)} records written, ${num(Math.round(rate))} per second`;
+    renderTopics(topics); renderGroups(groups); await renderTail(topics);
+    $('status').textContent = 'Live'; $('status').className = '';
+  } catch (e) { $('status').textContent = e.message; $('status').className = 'bad'; }
+}
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+</script>
+</body>
+</html>
