@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - name: Lint
+        run: dotnet format --verify-no-changes --no-restore
+      - name: Build
+        run: dotnet build -c Release --no-restore
+      - name: Test
+        run: dotnet run -c Release --no-build --project tests/Fencepost.Tests
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the broker and the demo workload
+        run: docker compose --profile demo up --build --detach --wait --wait-timeout 180 broker demo
+      - name: The demo group is making progress
+        run: |
+          sleep 10
+          docker compose exec -T broker dotnet /app/cli/fencepost.dll group fulfilment | tee group.txt
+          grep -q "3 members" group.txt
+      - name: Logs
+        if: failure()
+        run: docker compose logs

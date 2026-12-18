@@ -1,0 +1,29 @@
+services:
+  broker:
+    build: .
+    ports:
+      - "${FENCEPOST_PORT:-7070}:7070"
+    environment:
+      Fencepost__ApiKey: ${FENCEPOST_API_KEY:-}
+      Fencepost__SegmentBytes: ${FENCEPOST_SEGMENT_BYTES:-67108864}
+      Fencepost__MaintenanceIntervalSeconds: ${FENCEPOST_MAINTENANCE_SECONDS:-30}
+      FENCEPOST_API_KEY: ${FENCEPOST_API_KEY:-}
+    volumes:
+      - data:/data
+
+  # Sample workload: docker compose --profile demo up --build
+  demo:
+    build: .
+    profiles: [demo]
+    entrypoint: ["dotnet", "/app/cli/fencepost.dll", "demo"]
+    healthcheck:
+      disable: true
+    environment:
+      FENCEPOST_URL: http://broker:7070
+      FENCEPOST_API_KEY: ${FENCEPOST_API_KEY:-}
+    depends_on:
+      broker:
+        condition: service_healthy
+
+volumes:
+  data:

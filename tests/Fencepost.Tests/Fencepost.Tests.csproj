@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Fencepost.Server/Fencepost.Server.csproj" />
+    <ProjectReference Include="../../src/Fencepost.Client/Fencepost.Client.csproj" />
+  </ItemGroup>
+</Project>
